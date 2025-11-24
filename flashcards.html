@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>CSV Flashcard Flip</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    header {
+      width: 100%;
+      padding: 10px 16px;
+      box-sizing: border-box;
+      background: #222;
+      color: #fff;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header span {
+      opacity: 0.8;
+    }
+    main {
+      max-width: 700px;
+      width: 100%;
+      padding: 16px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+    }
+    button {
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 14px;
+      cursor: pointer;
+      background: #1976d2;
+      color: white;
+      user-select: none;
+    }
+    button.secondary {
+      background: #eee;
+      color: #333;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    label {
+      cursor: pointer;
+    }
+    #status {
+      font-size: 13px;
+      color: #555;
+      margin-top: 4px;
+      text-align: center;
+    }
+    .card-wrapper {
+      perspective: 1000px;
+      width: 100%;
+      max-width: 500px;
+      height: 220px;
+    }
+    .card {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.4s ease;
+    }
+    .card.is-back {
+      transform: rotateY(180deg);
+    }
+    .card-face {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+      background: white;
+      padding: 18px 20px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: stretch;
+    }
+    .card-face.back {
+      transform: rotateY(180deg);
+    }
+    .face-label {
+      font-size: 12px;
+      color: #999;
+      margin-bottom: 6px;
+    }
+    .face-content {
+      font-size: 18px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    #hint {
+      font-size: 13px;
+      color: #777;
+      margin-top: 6px;
+      text-align: center;
+    }
+    #fileInput {
+      display: none;
+    }
+    .small {
+      font-size: 12px;
+      color: #777;
+      user-select: none;
+    }
+    @media (max-width: 600px) {
+      .card-face {
+        padding: 14px 12px;
+      }
+      .face-content {
+        font-size: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>CSV Flashcards (앞/뒷면)</div>
+    <span>Space: 앞/뒤  |  ←/→: 이전/다음</span>
+  </header>
+  <main>
+    <div class="controls">
+      <label for="fileInput">
+        <button type="button" class="secondary" id="loadButton">CSV 불러오기</button>
+      </label>
+      <input id="fileInput" type="file" accept=".csv,text/csv" />
+      <button id="shuffleButton" disabled>셔플: OFF</button>
+      <button id="prevButton" disabled>← 이전 카드</button>
+      <button id="nextButton" disabled>다음 카드 →</button>
+      <span class="small">(Space: 카드 뒤집기)</span>
+    </div>
+    <div id="status">CSV 파일을 먼저 불러와 주세요. (1열=앞면, 2열=뒷면으로 사용)</div>
+
+    <div class="card-wrapper">
+      <div class="card" id="card">
+        <div class="card-face front">
+          <div class="face-label">앞면 (1열)</div>
+          <div class="face-content" id="frontText"></div>
+        </div>
+        <div class="card-face back">
+          <div class="face-label">뒷면 (2열)</div>
+          <div class="face-content" id="backText"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hint"></div>
+  </main>
+
+  <script>
+    // CSV 파서 (간단한 따옴표 처리 포함)
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let cell = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        const next = text[i + 1];
+
+        if (c === '"' && inQuotes && next === '"') {
+          cell += '"';
+          i++;
+        } else if (c === '"') {
+          inQuotes = !inQuotes;
+        } else if (c === ',' && !inQuotes) {
+          row.push(cell);
+          cell = "";
+        } else if ((c === '\n' || c === '\r') && !inQuotes) {
+          if (cell !== "" || row.length > 0) {
+            row.push(cell);
+            rows.push(row);
+            row = [];
+            cell = "";
+          }
+        } else {
+          cell += c;
+        }
+      }
+      if (cell !== "" || row.length > 0) {
+        row.push(cell);
+        rows.push(row);
+      }
+      return rows.filter(r => r.some(x => x.trim() !== ""));
+    }
+
+    let originalData = [];     // 각 행: [앞면, 뒷면, ...]
+    let deck = [];             // 인덱스 배열
+    let shuffled = false;
+    let currentIndex = 0;
+    let isBack = false;        // false: 앞면, true: 뒷면
+
+    const statusEl = document.getElementById("status");
+    const hintEl = document.getElementById("hint");
+    const fileInput = document.getElementById("fileInput");
+    const shuffleButton = document.getElementById("shuffleButton");
+    const prevButton = document.getElementById("prevButton");
+    const nextButton = document.getElementById("nextButton");
+    const cardEl = document.getElementById("card");
+    const frontText = document.getElementById("frontText");
+    const backText = document.getElementById("backText");
+
+    function renderCard() {
+      if (!deck.length) {
+        frontText.textContent = "";
+        backText.textContent = "";
+        statusEl.textContent = "카드를 표시할 수 없습니다.";
+        hintEl.textContent = "";
+        cardEl.classList.remove("is-back");
+        return;
+      }
+
+      const row = originalData[deck[currentIndex]];
+      const front = row[0] ?? "";
+      const back = row[1] ?? "";
+
+      frontText.textContent = front;
+      backText.textContent = back;
+
+      if (isBack) {
+        cardEl.classList.add("is-back");
+      } else {
+        cardEl.classList.remove("is-back");
+      }
+
+      statusEl.textContent =
+        `카드 ${currentIndex + 1} / ${deck.length}  |  앞면=1열, 뒷면=2열 사용`;
+
+      updateHint();
+      updateButtons();
+    }
+
+    function updateHint() {
+      if (!deck.length) {
+        hintEl.textContent = "";
+        return;
+      }
+      hintEl.textContent = "Space: 카드 앞/뒤 뒤집기,  ← / → : 이전/다음 카드";
+    }
+
+    function updateButtons() {
+      shuffleButton.disabled = !deck.length;
+      prevButton.disabled = !deck.length || currentIndex === 0;
+      nextButton.disabled = !deck.length || currentIndex >= deck.length - 1;
+      shuffleButton.textContent = `셔플: ${shuffled ? "ON" : "OFF"}`;
+    }
+
+    function flipCard() {
+      if (!deck.length) return;
+      isBack = !isBack;
+      renderCard();
+    }
+
+    function showPrevCard() {
+      if (!deck.length || currentIndex === 0) return;
+      currentIndex--;
+      isBack = false; // 새 카드로 가면 앞면부터
+      renderCard();
+    }
+
+    function showNextCard() {
+      if (!deck.length || currentIndex >= deck.length - 1) return;
+      currentIndex++;
+      isBack = false;
+      renderCard();
+    }
+
+    function buildDeck(shuffle) {
+      const n = originalData.length;
+      deck = Array.from({ length: n }, (_, i) => i);
+      if (shuffle) {
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [deck[i], deck[j]] = [deck[j], deck[i]];
+        }
+      }
+      currentIndex = 0;
+      isBack = false;
+      shuffled = shuffle;
+      renderCard();
+    }
+
+    fileInput.addEventListener("change", event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = e => {
+        const text = e.target.result;
+        const rows = parseCSV(text);
+
+        if (!rows.length) {
+          statusEl.textContent = "CSV 내용이 비어 있습니다.";
+          hintEl.textContent = "";
+          return;
+        }
+
+        // 1열, 2열만 사용 (없으면 빈 문자열)
+        originalData = rows.map(r => [r[0] ?? "", r[1] ?? ""]);
+        buildDeck(false);
+      };
+      reader.readAsText(file, "utf-8");
+    });
+
+    shuffleButton.addEventListener("click", () => {
+      if (!originalData.length) return;
+      buildDeck(!shuffled);
+    });
+
+    prevButton.addEventListener("click", showPrevCard);
+    nextButton.addEventListener("click", showNextCard);
+
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" || e.key === " ") {
+        e.preventDefault();
+        flipCard();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        showPrevCard();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        showNextCard();
+      }
+    });
+  </script>
+</body>
+</html>
